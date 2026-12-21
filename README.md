@@ -3,6 +3,10 @@
 [![test](https://github.com/LogicIncZo/opencode-emoji-titles/actions/workflows/test.yml/badge.svg)](https://github.com/LogicIncZo/opencode-emoji-titles/actions/workflows/test.yml)
 [![Release](https://img.shields.io/github/v/release/LogicIncZo/opencode-emoji-titles)](https://github.com/LogicIncZo/opencode-emoji-titles/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Bun](https://img.shields.io/badge/runtime-bun-f472b6?logo=bun&logoColor=white)
+![deps](https://img.shields.io/badge/dependencies-zero-brightgreen)
+![OpenCode v2](https://img.shields.io/badge/OpenCode-v2-7c3aed)
+![tests](https://img.shields.io/badge/tests-69%20passing-brightgreen)
 
 ![opencode-emoji-titles — two emojis on every OpenCode session title](docs/hero.png)
 
