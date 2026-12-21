@@ -1,0 +1,23 @@
+{
+  "name": "opencode-emoji-titles",
+  "version": "0.1.0",
+  "description": "OpenCode v2 plugin that prefixes session titles with a project emoji and a topic emoji.",
+  "type": "module",
+  "license": "MIT",
+  "files": [
+    "src/emoji-titles.ts"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "emoji",
+    "session-titles"
+  ],
+  "scripts": {
+    "test": "bun test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/srikanthlogic/opencode-emoji-titles.git"
+  }
+}
