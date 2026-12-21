@@ -1,6 +1,9 @@
 # opencode-emoji-titles
 
-[![test](https://github.com/srikanthlogic/opencode-emoji-titles/actions/workflows/test.yml/badge.svg)](https://github.com/srikanthlogic/opencode-emoji-titles/actions/workflows/test.yml)
+[![test](https://github.com/LogicIncZo/opencode-emoji-titles/actions/workflows/test.yml/badge.svg)](https://github.com/LogicIncZo/opencode-emoji-titles/actions/workflows/test.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+![opencode-emoji-titles — two emojis on every OpenCode session title](docs/hero.png)
 
 An [OpenCode](https://opencode.ai) v2 plugin that gives every session title two
 emojis: a **project emoji** chosen from the session directory, followed by a

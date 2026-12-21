@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>opencode-emoji-titles hero</title>
+<style>
+  :root {
+    --bg-0: #080b16;
+    --bg-1: #0f1428;
+    --ink: #eef2ff;
+    --muted: #98a2c3;
+    --violet: #8b7bff;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    font-family: "Inter", "Inter Display", sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(720px 420px at 82% 8%, rgba(139,123,255,0.28), transparent 62%),
+      radial-gradient(560px 360px at 96% 92%, rgba(52,211,153,0.20), transparent 60%),
+      radial-gradient(460px 320px at 4% 100%, rgba(251,191,36,0.12), transparent 60%),
+      linear-gradient(135deg, var(--bg-1), var(--bg-0) 68%);
+    position: relative;
+  }
+  .grid {
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(255,255,255,0.075) 1px, transparent 1px);
+    background-size: 26px 26px;
+    mask-image: linear-gradient(180deg, rgba(0,0,0,0.9), rgba(0,0,0,0.35));
+  }
+  .frame {
+    position: absolute; inset: 0;
+    display: grid; grid-template-columns: 1.02fr 0.98fr; gap: 32px;
+    padding: 58px 64px 50px;
+  }
+  .left { display: flex; flex-direction: column; justify-content: center; gap: 22px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 10px;
+    width: fit-content;
+    padding: 8px 14px;
+    border: 1px solid rgba(139,123,255,0.45);
+    border-radius: 999px;
+    background: rgba(139,123,255,0.13);
+    color: #cfc8ff;
+    font-size: 14px; font-weight: 600; letter-spacing: 0.02em;
+  }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 12px var(--emerald); }
+  h1 {
+    margin: 0;
+    font-family: "Inter Display", "Inter", sans-serif;
+    font-weight: 800;
+    font-size: 61px;
+    line-height: 1.0;
+    letter-spacing: -0.035em;
+    background: linear-gradient(95deg, #ffffff 10%, #cdc6ff 58%, #8ee9c4 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hook {
+    margin: 0;
+    font-size: 22px; line-height: 1.35; color: #c9d0ea; max-width: 500px;
+  }
+  .hook strong { color: #fff; font-weight: 700; }
+  .pills { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+  .pill {
+    font-family: "Source Code Pro", "DejaVu Sans Mono", monospace;
+    font-size: 13.5px; font-weight: 500;
+    padding: 7px 12px; border-radius: 9px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.055); color: #b8c1de;
+  }
+  .right { display: flex; align-items: center; justify-content: center; }
+  .card {
+    width: 530px;
+    border-radius: 22px;
+    border: 1px solid rgba(255,255,255,0.13);
+    background: linear-gradient(165deg, rgba(25,30,58,0.94), rgba(12,15,32,0.96));
+    box-shadow: 0 34px 80px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.08);
+    padding: 18px 18px 14px;
+    transform: rotate(-1.4deg);
+  }
+  .card-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 2px 6px 14px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .lights { display: flex; gap: 7px; margin-right: 8px; }
+  .lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .card-title {
+    font-family: "Source Code Pro", monospace; font-size: 12.5px; color: #8c97b8; letter-spacing: 0.02em;
+  }
+  .rows { display: flex; flex-direction: column; padding: 6px 2px 4px; }
+  .row {
+    display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: center;
+    padding: 12px 10px;
+    border-radius: 12px;
+  }
+  .row + .row { border-top: 1px dashed rgba(255,255,255,0.075); }
+  .row .glyph { font-size: 22px; text-align: center; filter: drop-shadow(0 2px 6px rgba(0,0,0,0.45)); }
+  .row .emoji {
+    font-size: 21px; letter-spacing: 0.01em; margin-right: 8px; line-height: 1;
+  }
+  .row .title { color: #eef2ff; font-size: 17px; font-weight: 600; line-height: 1.25; }
+  .row .path {
+    font-family: "Source Code Pro", monospace; font-size: 11.5px; color: #7f8ab0; margin-top: 3px;
+  }
+  .row.active {
+    background: rgba(139,123,255,0.10);
+    border: 1px solid rgba(139,123,255,0.26);
+  }
+  .row.active + .row { border-top-color: transparent; }
+  .card-foot {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 10px 4px; border-top: 1px solid rgba(255,255,255,0.08);
+    font-family: "Source Code Pro", monospace; font-size: 11.5px; color: #7f8ab0;
+  }
+  .card-foot b { color: #a7f3d0; font-weight: 600; }
+  .glow {
+    position: absolute; width: 180px; height: 180px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(139,123,255,0.5), transparent 70%);
+    filter: blur(18px); opacity: 0.55; right: 30px; top: 44px; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+  <div class="grid"></div>
+  <div class="glow"></div>
+  <div class="frame">
+    <div class="left">
+      <span class="chip"><span class="dot"></span> OpenCode v2 plugin</span>
+      <h1>opencode-<br>emoji-titles</h1>
+      <p class="hook">Two emojis on every session title — <strong>one for the project</strong>, <strong>one for the topic</strong>.</p>
+      <div class="pills">
+        <span class="pill">58 tests passing</span>
+        <span class="pill">zero deps</span>
+        <span class="pill">single import-free file</span>
+        <span class="pill">MIT</span>
+      </div>
+    </div>
+    <div class="right">
+      <div class="card">
+        <div class="card-head">
+          <div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+          <span class="card-title">sessions — shapes: project + topic</span>
+        </div>
+        <div class="rows">
+          <div class="row active">
+            <span class="glyph">⚡</span>
+            <div>
+              <div class="title"><span class="emoji">🎮✨</span>Private beta launch readiness</div>
+              <div class="path">QuestCraft · “Private beta launch readiness”</div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="glyph">◆</span>
+            <div>
+              <div class="title"><span class="emoji">🧭🐛</span>Fix login redirect bug</div>
+              <div class="path">zo-management · “Fix login redirect bug”</div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="glyph">◇</span>
+            <div>
+              <div class="title"><span class="emoji">📊🧪</span>Eval the reviews dashboard</div>
+              <div class="path">google-play-reviews-dashboard</div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="glyph">◇</span>
+            <div>
+              <div class="title"><span class="emoji">🛡️🔍</span>Audit dependency findings</div>
+              <div class="path">Narasimha · “Audit dependency findings”</div>
+            </div>
+          </div>
+          <div class="row">
+            <span class="glyph">◇</span>
+            <div>
+              <div class="title"><span class="emoji">🌾🚀</span>Deploy farmers voice release</div>
+              <div class="path">agristack-farmers-voice</div>
+            </div>
+          </div>
+        </div>
+        <div class="card-foot">
+          <span>title hook + deterministic rename cleanup</span>
+          <b>● active</b>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
