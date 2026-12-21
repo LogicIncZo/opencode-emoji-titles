@@ -1,6 +1,7 @@
 # opencode-emoji-titles
 
 [![test](https://github.com/LogicIncZo/opencode-emoji-titles/actions/workflows/test.yml/badge.svg)](https://github.com/LogicIncZo/opencode-emoji-titles/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/LogicIncZo/opencode-emoji-titles)](https://github.com/LogicIncZo/opencode-emoji-titles/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ![opencode-emoji-titles — two emojis on every OpenCode session title](docs/hero.png)
@@ -44,6 +45,16 @@ opencode api GET /api/plugin | grep emoji-titles
 
 Expected: a `local` plugin with `id` `emoji-titles` and status `active`. The same
 file also loads on OpenCode 2.5.x.
+
+### Agent skill
+
+The repo ships an OpenCode skill in `skills/opencode-emoji-titles/SKILL.md` for
+agents that install, customize, test or debug the plugin:
+
+```bash
+mkdir -p ~/.config/opencode/skills/opencode-emoji-titles
+cp skills/opencode-emoji-titles/SKILL.md ~/.config/opencode/skills/opencode-emoji-titles/
+```
 
 ## Configuration
 
@@ -92,6 +103,31 @@ instruction sent to the title model still lists the built-in topic choices.
 - The built-in project list includes the author's paths (`/home/workspace`,
   `/root`, `/home/logic`) — replace them with your own.
 
+## Performance
+
+The plugin sits on the title-generation and rename hot paths, so lookups are
+prepared once instead of per event:
+
+- **Compiled tables** — `PROJECT_EMOJIS` / `TOPIC_RULES` are compiled once per
+  options array (WeakMap keyed): prefixes are cleaned and stored with their
+  `prefix + "/"` form, and regexes with `g`/`y` flags are normalized to stateless
+  regexes. `projectEmoji` is roughly 4–5× faster than cleaning prefixes per call
+  in the benchmark.
+- **One session lookup per title** — the project emoji resolved by the title
+  hook is carried in the pending entry to the rename event, so a rename costs no
+  extra `ctx.session.get` while a successful lookup exists. If the hook lookup
+  failed, its value stays `null` and the rename retries once.
+- **One-entry caches** — the prompt rule text (`emojiRules`) and project base
+  emoji normalization are cached for consecutive calls with the same project.
+- **Bounded bookkeeping** — expired pending sessions are pruned on the next
+  title hook instead of growing the map.
+
+Run the micro-benchmark (no dependencies):
+
+```bash
+bun run bench
+```
+
 ## Development
 
 Requires [Bun](https://bun.sh). No dependencies to install.
@@ -100,13 +136,18 @@ Requires [Bun](https://bun.sh). No dependencies to install.
 bun test
 ```
 
-The test suite (58 tests, 122 assertions) covers:
+The test suite (69 tests, 150 assertions) covers:
 
 - pure helpers: `projectEmoji` (exact, nested, trailing slash, sibling prefix
   collisions, ordering, custom lists, empty prefixes), `topicEmoji` (one case per
   built-in rule, precedence, custom rules), `splitLeadingEmoji`,
   `hybridTitle` (missing/foreign/partial/canonical emojis, variation selectors,
   spacing, empty titles, custom rules) and `emojiRules`;
+- compiled tables: prefix normalization, table reuse, non-RegExp rules skipped,
+  stateful `g`/`y` regex flags stripped, trailing-slash consistency;
+- memoized helpers and lookup reuse: title hook + rename resolves the session
+  once, failed hook lookups retry on rename, a title-less rename does not
+  consume the pending hook, expired pending entries are pruned;
 - plugin wiring with a mocked OpenCode context: title hook registration, rule
   injection, default fallbacks on lookup failure, malformed events, rename
   normalization, one-shot per-session handling, multi-session tracking, the

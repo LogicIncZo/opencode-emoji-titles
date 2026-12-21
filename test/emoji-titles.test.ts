@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import plugin, {
+  compileProjects,
+  compileTopics,
   createPlugin,
   emojiRules,
   hybridTitle,
@@ -81,6 +83,7 @@ function createMockCtx(opts: MockOptions = {}) {
   const updates: Array<{ sessionID: string; title: string }> = [];
   const bus = createBus();
   const failUpdateFor = new Set(opts.failUpdateFor ?? []);
+  let getCalls = 0;
 
   const ctx = {
     session: {
@@ -88,6 +91,7 @@ function createMockCtx(opts: MockOptions = {}) {
         hooks.set(name, fn);
       },
       async get({ sessionID }: { sessionID: string }) {
+        getCalls += 1;
         if (opts.failLookup) throw new Error("lookup failed");
         const directory = opts.directories?.[sessionID];
         return { location: { directory } };
@@ -105,6 +109,7 @@ function createMockCtx(opts: MockOptions = {}) {
     bus,
     updates,
     hooks,
+    getCalls: () => getCalls,
     async fireTitle(event: any) {
       const fn = hooks.get("title");
       if (!fn) throw new Error("title hook was not registered");
@@ -521,5 +526,132 @@ describe("setup: disposer", () => {
     const { dispose } = await setup();
     expect(() => dispose()).not.toThrow();
     expect(() => dispose()).not.toThrow();
+  });
+});
+
+describe("compiled lookup tables", () => {
+  test("compileProjects normalizes prefixes once and reuses the table", () => {
+    const projects: [string, string][] = [
+      ["/srv/app/", "💼"],
+      ["", "❌"],
+      ["/srv", "🏢"],
+    ];
+    const first = compileProjects(projects);
+    expect(first).toEqual([
+      { prefix: "/srv/app", childPrefix: "/srv/app/", emoji: "💼" },
+      { prefix: "/srv", childPrefix: "/srv/", emoji: "🏢" },
+    ]);
+    expect(compileProjects(projects)).toBe(first);
+  });
+
+  test("compileTopics skips non-RegExp rules and reuses the table", () => {
+    const rules: any[] = [
+      ["not-a-regex", "❌"],
+      [/deploy/i, "🚀"],
+    ];
+    const first = compileTopics(rules);
+    expect(first).toHaveLength(1);
+    expect(first[0].emoji).toBe("🚀");
+    expect(compileTopics(rules)).toBe(first);
+  });
+
+  test("compileTopics strips stateful flags so repeated tests are deterministic", () => {
+    const rules: [RegExp, string][] = [[/fix/gi, "🐛"]];
+    const table = compileTopics(rules);
+    expect(table[0].pattern.flags.includes("g")).toBe(false);
+    expect(topicEmoji("fix fix", rules)).toBe("🐛");
+    expect(topicEmoji("fix fix", rules)).toBe("🐛");
+  });
+
+  test("custom project lists with trailing slashes match consistently", () => {
+    const projects: [string, string][] = [["/work/", "💼"]];
+    expect(projectEmoji("/work", projects)).toBe("💼");
+    expect(projectEmoji("/work/", projects)).toBe("💼");
+    expect(projectEmoji("/work/sub", projects)).toBe("💼");
+    expect(projectEmoji("/workshop", projects)).toBe(DEFAULT_PROJECT);
+  });
+});
+
+describe("memoized helpers", () => {
+  test("emojiRules returns the same text for repeated calls with one project", () => {
+    const first = emojiRules("🎮");
+    expect(emojiRules("🎮")).toBe(first);
+    expect(first).toContain("project emoji 🎮");
+  });
+
+  test("emojiRules builds the right text after switching projects and back", () => {
+    const a = emojiRules("🎮");
+    const b = emojiRules("🧭");
+    expect(a).toContain("project emoji 🎮");
+    expect(b).toContain("project emoji 🧭");
+    expect(emojiRules("🎮")).toBe(a);
+  });
+
+  test("topicEmoji with a global-flag rule matches repeatedly", () => {
+    const rules: [RegExp, string][] = [[/bug/g, "🐛"]];
+    expect(topicEmoji("bug", rules)).toBe("🐛");
+    expect(topicEmoji("bug", rules)).toBe("🐛");
+    expect(topicEmoji("bug", rules)).toBe("🐛");
+  });
+});
+
+describe("setup: lookup reuse and pending cleanup", () => {
+  test("resolves the session once across title hook and rename", async () => {
+    const { fireTitle, bus, updates, getCalls } = await setup(
+      {},
+      { directories: { s1: "/home/workspace/Projects/QuestCraft" } },
+    );
+    await fireTitle({ sessionID: "s1", system: [] });
+    bus.push({ type: "session.renamed", data: { sessionID: "s1", title: "Fix bug" } });
+    await tick();
+    expect(getCalls()).toBe(1);
+    expect(updates).toEqual([{ sessionID: "s1", title: "🎮🐛 Fix bug" }]);
+  });
+
+  test("retries the session lookup on rename when the title hook lookup failed", async () => {
+    const mock = createMockCtx({ directories: { s1: "/root" } });
+    const realGet = mock.ctx.session.get;
+    let calls = 0;
+    mock.ctx.session.get = async (arg: { sessionID: string }) => {
+      calls += 1;
+      if (calls === 1) throw new Error("transient");
+      return realGet.call(mock.ctx.session, arg);
+    };
+    const dispose = await createPlugin().setup(mock.ctx);
+    const system: any[] = [];
+    await mock.fireTitle({ sessionID: "s1", system });
+    expect(system[0].text).toContain(`project emoji ${DEFAULT_PROJECT}`);
+    mock.bus.push({ type: "session.renamed", data: { sessionID: "s1", title: "Fix bug" } });
+    await tick();
+    expect(calls).toBe(2);
+    expect(mock.updates).toEqual([{ sessionID: "s1", title: "🏠🐛 Fix bug" }]);
+    dispose();
+  });
+
+  test("a malformed rename without a title does not consume the pending hook", async () => {
+    const { fireTitle, bus, updates } = await setup({}, { directories: { s1: "/root" } });
+    await fireTitle({ sessionID: "s1", system: [] });
+    bus.push({ type: "session.renamed", data: { sessionID: "s1" } });
+    await tick();
+    bus.push({ type: "session.renamed", data: { sessionID: "s1", title: "Fix bug" } });
+    await tick();
+    expect(updates).toEqual([{ sessionID: "s1", title: "🏠🐛 Fix bug" }]);
+  });
+
+  test("pending entries from the title hook are pruned when they expire", async () => {
+    const { fireTitle, bus, updates } = await setup(
+      { renameWindowMs: 30 },
+      { directories: { s1: "/root", s2: "/root" } },
+    );
+    await fireTitle({ sessionID: "s1", system: [] });
+    await tick(60);
+    // This hook runs prunePending() and drops the expired s1 entry before recording s2.
+    await fireTitle({ sessionID: "s2", system: [] });
+    bus.push({ type: "session.renamed", data: { sessionID: "s1", title: "Fix bug" } });
+    await tick();
+    expect(updates).toEqual([]);
+    bus.push({ type: "session.renamed", data: { sessionID: "s2", title: "Fix bug" } });
+    await tick();
+    expect(updates).toEqual([{ sessionID: "s2", title: "🏠🐛 Fix bug" }]);
   });
 });

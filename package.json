@@ -14,7 +14,8 @@
     "session-titles"
   ],
   "scripts": {
-    "test": "bun test"
+    "test": "bun test",
+    "bench": "bun bench/emoji-titles.bench.ts"
   },
   "repository": {
     "type": "git",

@@ -21,6 +21,9 @@ export interface EmojiTitlesOptions {
   renameWindowMs?: number;
 }
 
+export type CompiledProject = { prefix: string; childPrefix: string; emoji: string };
+export type CompiledTopic = { pattern: RegExp; emoji: string };
+
 export const PROJECT_EMOJIS: ProjectEntry[] = [
   ["/home/workspace/Projects/QuestCraft", "🎮"],
   ["/home/workspace/Projects/spec-widgets", "📱"],
@@ -61,8 +64,84 @@ export const DEFAULT_TOPIC = "💬";
 export const DEFAULT_PROJECT = "📁";
 export const RENAME_WINDOW_MS = 180_000;
 
+// ---------------------------------------------------------------------------
+// Compiled lookup tables
+//
+// The plugin runs on every title and every rename, so the prefix list and the
+// topic regexes are compiled once per options array (WeakMap keyed, so the
+// cache dies with the array) instead of being cleaned and scanned from scratch
+// on each call.
+// ---------------------------------------------------------------------------
+
+const projectTableCache = new WeakMap<ProjectEntry[], CompiledProject[]>();
+const topicTableCache = new WeakMap<TopicRule[], CompiledTopic[]>();
+
 function cleanDir(dir: unknown): string {
-  return String(dir || "").replace(/\/+$/, "");
+  const value = typeof dir === "string" ? dir : String(dir || "");
+  if (!value.endsWith("/")) return value;
+  return value.replace(/\/+$/, "");
+}
+
+export function compileProjects(projects: ProjectEntry[] = PROJECT_EMOJIS): CompiledProject[] {
+  const cached = projectTableCache.get(projects);
+  if (cached) return cached;
+  const table: CompiledProject[] = [];
+  for (const [prefix, emoji] of projects) {
+    const clean = cleanDir(prefix);
+    if (!clean) continue;
+    table.push({ prefix: clean, childPrefix: clean + "/", emoji });
+  }
+  projectTableCache.set(projects, table);
+  return table;
+}
+
+export function compileTopics(rules: TopicRule[] = TOPIC_RULES): CompiledTopic[] {
+  const cached = topicTableCache.get(rules);
+  if (cached) return cached;
+  const table: CompiledTopic[] = [];
+  for (const [pattern, emoji] of rules) {
+    if (!(pattern instanceof RegExp)) continue;
+    // Normalize stateful flags (g/y) into a stateless regex so repeated .test()
+    // calls are deterministic.
+    const stateless = /[gy]/.test(pattern.flags)
+      ? new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ""))
+      : pattern;
+    table.push({ pattern: stateless, emoji });
+  }
+  topicTableCache.set(rules, table);
+  return table;
+}
+
+function lookupProject(dir: string, table: CompiledProject[], fallback: string): string {
+  if (!dir) return fallback;
+  for (let i = 0; i < table.length; i++) {
+    const entry = table[i];
+    if (dir === entry.prefix || dir.startsWith(entry.childPrefix)) return entry.emoji;
+  }
+  return fallback;
+}
+
+function lookupTopic(text: string, table: CompiledTopic[], fallback: string): string {
+  for (let i = 0; i < table.length; i++) {
+    const entry = table[i];
+    if (entry.pattern.test(text)) return entry.emoji;
+  }
+  return fallback;
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+let defaultProjectsTable: CompiledProject[] | null = null;
+let defaultTopicsTable: CompiledTopic[] | null = null;
+
+function defaultProjectTable(): CompiledProject[] {
+  return (defaultProjectsTable ??= compileProjects(PROJECT_EMOJIS));
+}
+
+function defaultTopicTable(): CompiledTopic[] {
+  return (defaultTopicsTable ??= compileTopics(TOPIC_RULES));
 }
 
 export function projectEmoji(
@@ -70,14 +149,8 @@ export function projectEmoji(
   projects: ProjectEntry[] = PROJECT_EMOJIS,
   fallback: string = DEFAULT_PROJECT,
 ): string {
-  const dir = cleanDir(directory);
-  if (!dir) return fallback;
-  for (const [prefix, emoji] of projects) {
-    const p = cleanDir(prefix);
-    if (!p) continue;
-    if (dir === p || dir.startsWith(p + "/")) return emoji;
-  }
-  return fallback;
+  const table = projects === PROJECT_EMOJIS ? defaultProjectTable() : compileProjects(projects);
+  return lookupProject(cleanDir(directory), table, fallback);
 }
 
 export function topicEmoji(
@@ -85,32 +158,83 @@ export function topicEmoji(
   rules: TopicRule[] = TOPIC_RULES,
   fallback: string = DEFAULT_TOPIC,
 ): string {
-  const value = String(text || "");
-  for (const [re, emoji] of rules) {
-    if (re.test(value)) return emoji;
-  }
-  return fallback;
+  const value = typeof text === "string" ? text : String(text || "");
+  const table = rules === TOPIC_RULES ? defaultTopicTable() : compileTopics(rules);
+  return lookupTopic(value, table, fallback);
 }
+
+const LEADING_EMOJI_RE = /^(\p{Extended_Pictographic})\uFE0F?/u;
 
 export function splitLeadingEmoji(
   text: unknown,
 ): { base: string; raw: string; rest: string } | null {
   const value = String(text || "");
-  const m = value.match(/^(\p{Extended_Pictographic})\uFE0F?/u);
+  const m = value ? LEADING_EMOJI_RE.exec(value) : null;
   if (!m) return null;
-  return { base: m[1], raw: m[0], rest: value.slice(m[0].length) };
+  const raw = m[0];
+  return { base: m[1], raw, rest: value.slice(raw.length) };
 }
 
+// The rule text only depends on the project emoji and consecutive calls almost
+// always use the same project, so a one-entry cache avoids rebuilding the
+// template on every title hook.
+let lastRulesProject = "";
+let lastRulesText = "";
+
 export function emojiRules(project: string): string {
-  return (
+  const key = String(project ?? "");
+  if (key === lastRulesProject && lastRulesText) return lastRulesText;
+  const text =
     `Always begin every title with exactly two emojis followed by one space, in this exact order: ` +
-    `first the project emoji ${project}, then one topic emoji from this list: ` +
+    `first the project emoji ${key}, then one topic emoji from this list: ` +
     `🐛 fix/bug/blocker, ✨ feature/spec/build, 🎬 video/media, 📊 data/reviews/dashboard, ` +
     `🚀 release/deploy, 🔍 research/investigation/audit, ⚙️ config/ops/tooling, ` +
     `🧪 eval/test/verification, 🤖 automation/agent, 💬 general/greeting. ` +
     `Do not use any other emoji, do not put a space between the two emojis, and never omit them. ` +
-    `Example: "${project}✨ Private beta launch readiness".`
-  );
+    `Example: "${key}✨ Private beta launch readiness".`;
+  lastRulesProject = key;
+  lastRulesText = text;
+  return text;
+}
+
+let lastBaseProject = "";
+let lastBaseValue = "";
+
+function projectBaseOf(project: string): string {
+  if (project === lastBaseProject && lastBaseValue) return lastBaseValue;
+  const base = project.replace(/\uFE0F/g, "");
+  lastBaseProject = project;
+  lastBaseValue = base;
+  return base;
+}
+
+function hybridTitleWithTable(
+  title: string,
+  project: string,
+  topics: CompiledTopic[],
+  fallbackTopic: string,
+): string {
+  const current = String(title || "");
+  if (!current.trim()) return current;
+
+  const lead = splitLeadingEmoji(current);
+  if (!lead) {
+    return `${project}${lookupTopic(current, topics, fallbackTopic)} ${current}`;
+  }
+
+  if (lead.base !== projectBaseOf(project)) {
+    return `${project}${current}`;
+  }
+
+  const trimmedRest = lead.rest.trimStart();
+  const second = splitLeadingEmoji(trimmedRest);
+  if (!second) {
+    if (!trimmedRest) return `${project}${fallbackTopic}`;
+    return `${project}${lookupTopic(trimmedRest, topics, fallbackTopic)} ${trimmedRest}`;
+  }
+
+  const rest = second.rest.trimStart();
+  return `${project}${second.raw}${rest ? ` ${rest}` : ""}`;
 }
 
 export function hybridTitle(
@@ -119,34 +243,18 @@ export function hybridTitle(
   rules: TopicRule[] = TOPIC_RULES,
   fallbackTopic: string = DEFAULT_TOPIC,
 ): string {
-  const current = String(title || "");
-  if (!current.trim()) return current;
-
-  const lead = splitLeadingEmoji(current);
-  const projectBase = project.replace(/\uFE0F/g, "");
-
-  if (!lead) {
-    return `${project}${topicEmoji(current, rules, fallbackTopic)} ${current}`;
-  }
-
-  if (lead.base !== projectBase) {
-    return `${project}${current}`;
-  }
-
-  const trimmedRest = lead.rest.trimStart();
-  const second = splitLeadingEmoji(trimmedRest);
-  if (!second) {
-    if (!trimmedRest) return `${project}${fallbackTopic}`;
-    return `${project}${topicEmoji(trimmedRest, rules, fallbackTopic)} ${trimmedRest}`;
-  }
-
-  const rest = second.rest.trimStart();
-  return `${project}${second.raw}${rest ? ` ${rest}` : ""}`;
+  const table = rules === TOPIC_RULES ? defaultTopicTable() : compileTopics(rules);
+  return hybridTitleWithTable(title, project, table, fallbackTopic);
 }
 
+// ---------------------------------------------------------------------------
+// Plugin
+// ---------------------------------------------------------------------------
+
 export function createPlugin(options: EmojiTitlesOptions = {}) {
-  const projects = options.projects ?? PROJECT_EMOJIS;
-  const topics = options.topics ?? TOPIC_RULES;
+  // Compile once per plugin instance; the hot paths below never rebuild tables.
+  const projectsTable = compileProjects(options.projects ?? PROJECT_EMOJIS);
+  const topicsTable = compileTopics(options.topics ?? TOPIC_RULES);
   const defaultProject = options.defaultProject ?? DEFAULT_PROJECT;
   const defaultTopic = options.defaultTopic ?? DEFAULT_TOPIC;
   const renameWindowMs = options.renameWindowMs ?? RENAME_WINDOW_MS;
@@ -154,22 +262,29 @@ export function createPlugin(options: EmojiTitlesOptions = {}) {
   return {
     id: options.id ?? "emoji-titles",
     async setup(ctx: any) {
-      const pending = new Map<string, number>();
+      // Pending title hooks keyed by session. `project` remembers the directory
+      // lookup done by the title hook so the rename event does not repeat it;
+      // it stays null when the lookup failed so the rename can retry once.
+      const pending = new Map<string, { sentAt: number; project: string | null }>();
       const controller = new AbortController();
 
       const prunePending = () => {
         const cutoff = Date.now() - renameWindowMs;
-        for (const [sessionID, at] of pending) {
-          if (at <= cutoff) pending.delete(sessionID);
+        for (const [sessionID, entry] of pending) {
+          if (entry.sentAt <= cutoff) pending.delete(sessionID);
         }
       };
 
-      const resolveProject = async (sessionID: string): Promise<string> => {
+      const resolveProject = async (sessionID: string): Promise<string | null> => {
         try {
           const info = await ctx.session.get({ sessionID });
-          return projectEmoji(info && info.location && info.location.directory, projects, defaultProject);
+          return lookupProject(
+            cleanDir(info && info.location && info.location.directory),
+            projectsTable,
+            defaultProject,
+          );
         } catch {
-          return defaultProject;
+          return null;
         }
       };
 
@@ -177,9 +292,11 @@ export function createPlugin(options: EmojiTitlesOptions = {}) {
         try {
           if (!event || !event.sessionID || !Array.isArray(event.system)) return;
           prunePending();
-          pending.set(event.sessionID, Date.now());
+          pending.set(event.sessionID, { sentAt: Date.now(), project: null });
           const project = await resolveProject(event.sessionID);
-          event.system.push({ type: "text", text: emojiRules(project) });
+          const entry = pending.get(event.sessionID);
+          if (entry) entry.project = project;
+          event.system.push({ type: "text", text: emojiRules(project ?? defaultProject) });
         } catch {
           // Never throw from a hook.
         }
@@ -193,13 +310,14 @@ export function createPlugin(options: EmojiTitlesOptions = {}) {
                 if (!ev || ev.type !== "session.renamed") continue;
                 const sessionID = ev.data && ev.data.sessionID;
                 const title = ev.data && ev.data.title;
-                const sent = sessionID && pending.get(sessionID);
-                if (!sent) continue;
+                if (!sessionID) continue;
+                const entry = pending.get(sessionID);
+                if (!entry) continue;
+                if (!title) continue;
                 pending.delete(sessionID);
-                if (!sessionID || !title) continue;
-                if (Date.now() - sent > renameWindowMs) continue;
-                const project = await resolveProject(sessionID);
-                const next = hybridTitle(title, project, topics, defaultTopic);
+                if (Date.now() - entry.sentAt > renameWindowMs) continue;
+                const project = entry.project ?? (await resolveProject(sessionID)) ?? defaultProject;
+                const next = hybridTitleWithTable(title, project, topicsTable, defaultTopic);
                 if (next && next !== title) {
                   await ctx.session.update({ sessionID, title: next });
                 }
